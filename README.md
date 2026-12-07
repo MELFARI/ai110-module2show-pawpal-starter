@@ -22,6 +22,10 @@ Your final app should:
 - Display the plan clearly (and ideally explain the reasoning)
 - Include tests for the most important scheduling behaviors
 
+## Implementation Summary
+
+The core models are defined in `pawpal_system.py`. `Owner` stores availability, preferences, and pets; each `Pet` keeps its care tasks; and each `Task` stores its duration, priority, and completion status. `Scheduler` orders one pet's tasks by the owner's preferred task and then priority, placing tasks into the available time window. It returns a `Schedule` containing timed `ScheduleEntry` objects and any tasks that did not fit. `main.py` demonstrates creating an owner and two pets, generating a plan for each, and printing the results in the terminal. The tests cover task completion and adding a task to a pet.
+
 ## Getting started
 
 ### Setup
