@@ -74,31 +74,40 @@ class Task:
 
 
 class Scheduler:
-	def generate_schedule(self, owner: Owner, pet: Pet, schedule_date: date) -> Schedule:
-		"""Build a schedule for one pet on the requested date."""
+	def generate_schedule(self, owner: Owner, schedule_date: date) -> Schedule:
+		"""Build one schedule from all of the owner's pets' tasks."""
 		if owner.available_start >= owner.available_end:
 			raise ValueError("Owner availability must end after it starts.")
 
 		priority_order = {"high": 0, "medium": 1, "low": 2}
 		preferred_task = owner.preferences.get("preferred_task")
 
-		# Keep task order stable within each preference and priority group.
+		# Keep each pet attached to its tasks while combining them into one queue.
+		pet_tasks = [
+			(pet, task)
+			for pet in owner.pets
+			for task in pet.tasks
+		]
+
+		# Stable sorting preserves pet/task order within preference and priority groups.
 		tasks = sorted(
-			pet.tasks,
-			key=lambda task: (
-				task.title != preferred_task,
-				priority_order.get(task.priority.lower(), len(priority_order)),
+			pet_tasks,
+			key=lambda pet_task: (
+				pet_task[1].title != preferred_task,
+				priority_order.get(
+					pet_task[1].priority.lower(), len(priority_order)
+				),
 			),
 		)
 
 		available_until = datetime.combine(schedule_date, owner.available_end)
 		current_time = datetime.combine(schedule_date, owner.available_start)
-		schedule = Schedule(schedule_date, owner, pet)
+		schedule = Schedule(schedule_date, owner)
 
-		for task in tasks:
+		for pet, task in tasks:
 			finish_time = current_time + timedelta(minutes=task.duration_minutes)
 			if finish_time > available_until:
-				schedule.unscheduled_tasks.append(task)
+				schedule.unscheduled_tasks.append((pet, task))
 				continue
 
 			reason = (
@@ -107,7 +116,7 @@ class Scheduler:
 				else f"{task.priority.capitalize()} priority"
 			)
 			schedule.entries.append(
-				ScheduleEntry(task, current_time.time(), reason)
+				ScheduleEntry(pet, task, current_time.time(), reason)
 			)
 			current_time = finish_time
 
@@ -118,9 +127,8 @@ class Scheduler:
 class Schedule:
 	date: date
 	owner: Owner
-	pet: Pet
 	entries: list[ScheduleEntry] = field(default_factory=list)
-	unscheduled_tasks: list[Task] = field(default_factory=list)
+	unscheduled_tasks: list[tuple[Pet, Task]] = field(default_factory=list)
 
 	def total_minutes(self) -> int:
 		"""Return the total duration of scheduled tasks in minutes."""
@@ -129,6 +137,7 @@ class Schedule:
 
 @dataclass
 class ScheduleEntry:
+	pet: Pet
 	task: Task
 	start_time: time
 	reason: str

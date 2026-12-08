@@ -1,0 +1,53 @@
+classDiagram
+  class Owner {
+    +String name
+    +Time available_start
+    +Time available_end
+    +Map~String, String~ preferences
+    +add_pet(pet: Pet)
+    +remove_pet(pet: Pet)
+    +set_availability(start: Time, end: Time)
+    +set_preference(name: String, value: String)
+  }
+
+  class Pet {
+    +String name
+    +String species
+    +add_task(task: Task)
+    +remove_task(task: Task)
+  }
+
+  class Task {
+    +String title
+    +int duration_minutes
+    +String priority
+  }
+
+  class Scheduler {
+    +generate_schedule(owner: Owner, date: Date) Schedule
+  }
+
+  class Schedule {
+    +Date date
+    +Owner owner
+    +List~ScheduleEntry~ entries
+    +List~(Pet, Task)~ unscheduled_tasks
+    +total_minutes() int
+  }
+
+  class ScheduleEntry {
+    +Pet pet
+    +Task task
+    +Time start_time
+    +String reason
+  }
+
+  Owner "1" --> "0..*" Pet : owns
+  Pet "1" --> "0..*" Task : needs care
+  Scheduler ..> Owner : reads availability and preferences
+  Scheduler ..> Pet : combines tasks from all pets
+  Scheduler ..> Schedule : creates
+  Schedule "1" *-- "0..*" ScheduleEntry : contains
+  ScheduleEntry --> Task : schedules
+  Schedule --> Owner : for
+  ScheduleEntry --> Pet : task belongs to

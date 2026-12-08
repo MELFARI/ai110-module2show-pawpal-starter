@@ -1,88 +1,140 @@
+from datetime import date, time
+
 import streamlit as st
 
-st.set_page_config(page_title="PawPal+", page_icon="🐾", layout="centered")
+from pawpal_system import Owner, Pet, Scheduler, Task
 
+st.set_page_config(page_title="PawPal+", page_icon="🐾", layout="centered")
 st.title("🐾 PawPal+")
 
-st.markdown(
-    """
-Welcome to the PawPal+ starter app.
+if "owner" not in st.session_state:
+    st.session_state.owner = Owner("Jordan", time(8, 0), time(12, 0))
+if "scheduler" not in st.session_state:
+    st.session_state.scheduler = Scheduler()
 
-This file is intentionally thin. It gives you a working Streamlit app so you can start quickly,
-but **it does not implement the project logic**. Your job is to design the system and build it.
+owner = st.session_state.owner
+scheduler = st.session_state.scheduler
 
-Use this app as your interactive demo once your backend classes/functions exist.
-"""
-)
+st.subheader("Owner")
+owner.name = st.text_input("Owner name", value=owner.name, key="owner_name").strip()
 
-with st.expander("Scenario", expanded=True):
-    st.markdown(
-        """
-**PawPal+** is a pet care planning assistant. It helps a pet owner plan care tasks
-for their pet(s) based on constraints like time, priority, and preferences.
-
-You will design and implement the scheduling logic and connect it to this Streamlit UI.
-"""
+availability_col1, availability_col2 = st.columns(2)
+with availability_col1:
+    available_start = st.time_input(
+        "Available from", value=owner.available_start, key="available_start"
+    )
+with availability_col2:
+    available_end = st.time_input(
+        "Available until", value=owner.available_end, key="available_end"
     )
 
-with st.expander("What you need to build", expanded=True):
-    st.markdown(
-        """
-At minimum, your system should:
-- Represent pet care tasks (what needs to happen, how long it takes, priority)
-- Represent the pet and the owner (basic info and preferences)
-- Build a plan/schedule for a day that chooses and orders tasks based on constraints
-- Explain the plan (why each task was chosen and when it happens)
-"""
-    )
-
-st.divider()
-
-st.subheader("Quick Demo Inputs (UI only)")
-owner_name = st.text_input("Owner name", value="Jordan")
-pet_name = st.text_input("Pet name", value="Mochi")
-species = st.selectbox("Species", ["dog", "cat", "other"])
-
-st.markdown("### Tasks")
-st.caption("Add a few tasks. In your final version, these should feed into your scheduler.")
-
-if "tasks" not in st.session_state:
-    st.session_state.tasks = []
-
-col1, col2, col3 = st.columns(3)
-with col1:
-    task_title = st.text_input("Task title", value="Morning walk")
-with col2:
-    duration = st.number_input("Duration (minutes)", min_value=1, max_value=240, value=20)
-with col3:
-    priority = st.selectbox("Priority", ["low", "medium", "high"], index=2)
-
-if st.button("Add task"):
-    st.session_state.tasks.append(
-        {"title": task_title, "duration_minutes": int(duration), "priority": priority}
-    )
-
-if st.session_state.tasks:
-    st.write("Current tasks:")
-    st.table(st.session_state.tasks)
+availability_valid = available_start < available_end
+if availability_valid:
+    owner.set_availability(available_start, available_end)
 else:
-    st.info("No tasks yet. Add one above.")
+    st.error("Availability end must be later than its start.")
 
-st.divider()
+preferred_task = st.text_input(
+    "Preferred task (optional)",
+    value=owner.preferences.get("preferred_task", ""),
+    key="preferred_task",
+)
+owner.set_preference("preferred_task", preferred_task.strip())
 
-st.subheader("Build Schedule")
-st.caption("This button should call your scheduling logic once you implement it.")
+st.subheader("Pets")
+with st.form("add_pet_form"):
+    pet_name = st.text_input("Pet name")
+    species = st.selectbox("Species", ["dog", "cat", "other"])
+    add_pet_submitted = st.form_submit_button("Add pet")
 
-if st.button("Generate schedule"):
-    st.warning(
-        "Not implemented yet. Next step: create your scheduling logic (classes/functions) and call it here."
-    )
-    st.markdown(
-        """
-Suggested approach:
-1. Design your UML (draft).
-2. Create class stubs (no logic).
-3. Implement scheduling behavior.
-4. Connect your scheduler here and display results.
-"""
-    )
+if add_pet_submitted:
+    pet_name = pet_name.strip()
+    if not pet_name:
+        st.error("Enter a name for the pet.")
+    elif any(pet.name.casefold() == pet_name.casefold() for pet in owner.pets):
+        st.error("A pet with that name has already been added.")
+    else:
+        owner.add_pet(Pet(pet_name, species))
+        st.success(f"Added {pet_name}.")
+
+st.subheader("Care tasks")
+if owner.pets:
+    with st.form("add_task_form"):
+        pet_index = st.selectbox(
+            "Assign task to",
+            range(len(owner.pets)),
+            format_func=lambda index: (
+                f"{owner.pets[index].name} ({owner.pets[index].species})"
+            ),
+        )
+        task_col1, task_col2, task_col3 = st.columns(3)
+        with task_col1:
+            task_title = st.text_input("Task title")
+        with task_col2:
+            duration = st.number_input(
+                "Duration (minutes)", min_value=1, max_value=240, value=20
+            )
+        with task_col3:
+            priority = st.selectbox("Priority", ["low", "medium", "high"], index=2)
+        add_task_submitted = st.form_submit_button("Add task")
+
+    if add_task_submitted:
+        task_title = task_title.strip()
+        if not task_title:
+            st.error("Enter a title for the task.")
+        else:
+            pet = owner.pets[pet_index]
+            pet.add_task(Task(task_title, int(duration), priority))
+            st.success(f"Added {task_title} to {pet.name}'s tasks.")
+
+    for pet in owner.pets:
+        with st.expander(f"{pet.name} ({pet.species}) - {pet.task_count} tasks"):
+            if pet.tasks:
+                st.table(
+                    [
+                        {
+                            "Task": task.title,
+                            "Duration (min)": task.duration_minutes,
+                            "Priority": task.priority,
+                            "Completed": task.completed,
+                        }
+                        for task in pet.tasks
+                    ]
+                )
+            else:
+                st.caption("No care tasks added yet.")
+else:
+    st.info("Add a pet before adding care tasks.")
+
+st.subheader("Today's schedule")
+if not owner.pets:
+    st.info("Add a pet and care tasks to generate a schedule.")
+elif st.button("Generate schedule", disabled=not availability_valid):
+    schedule = scheduler.generate_schedule(owner, date.today())
+
+    # Show each pet's care on the same timeline for the owner's available hours.
+    if schedule.entries:
+        st.table(
+            [
+                {
+                    "Start": entry.start_time.strftime("%I:%M %p"),
+                    "Pet": entry.pet.name,
+                    "Task": entry.task.title,
+                    "Duration (min)": entry.task.duration_minutes,
+                    "Reason": entry.reason,
+                }
+                for entry in schedule.entries
+            ]
+        )
+        st.caption(f"Planned care time: {schedule.total_minutes()} minutes")
+    else:
+        st.info("No tasks fit into this availability window.")
+
+    if schedule.unscheduled_tasks:
+        st.warning(
+            "Could not fit: "
+            + ", ".join(
+                f"{task.title} ({pet.name})"
+                for pet, task in schedule.unscheduled_tasks
+            )
+        )
