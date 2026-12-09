@@ -33,6 +33,31 @@ class Owner:
 		"""Store an owner scheduling preference."""
 		self.preferences[name] = value
 
+	def filter_tasks(
+		self,
+		completed: bool | None = None,
+		pet_name: str | None = None,
+	) -> list[tuple[Pet, Task]]:
+		"""Return this owner's tasks filtered by status and/or pet name."""
+		matching_pet_name = pet_name.casefold() if pet_name is not None else None
+		return [
+			(pet, task)
+			for pet in self.pets
+			for task in pet.tasks
+			if (completed is None or task.completed == completed)
+			and (
+				matching_pet_name is None
+				or pet.name.casefold() == matching_pet_name
+			)
+		]
+
+	def sort_tasks_by_time(
+		self, tasks: list[tuple[Pet, Task]] | None = None
+	) -> list[tuple[Pet, Task]]:
+		"""Return tasks in chronological HH:MM order, without changing pet lists."""
+		tasks_to_sort = self.filter_tasks() if tasks is None else tasks
+		return sorted(tasks_to_sort, key=lambda pet_task: pet_task[1].time)
+
 
 @dataclass
 class Pet:
@@ -55,6 +80,17 @@ class Pet:
 		if task in self.tasks:
 			self.tasks.remove(task)
 
+	def complete_task(self, task: Task, completed_on: date | None = None) -> Task | None:
+		"""Complete this pet's task and add its next occurrence, if it repeats."""
+		if not any(owned_task is task for owned_task in self.tasks):
+			raise ValueError("This task is not assigned to this pet.")
+
+		next_task = task.mark_complete(completed_on)
+		if next_task is not None:
+			self.add_task(next_task)
+
+		return next_task
+
 
 @dataclass
 class Task:
@@ -62,15 +98,46 @@ class Task:
 	duration_minutes: int
 	priority: str
 	completed: bool = False
+	frequency: str = "none"
+	due_date: date | None = None
+	time: str = "08:00"
 
 	def __post_init__(self) -> None:
-		"""Ensure the task has a positive duration."""
+		"""Validate task duration, time format, and repeat frequency."""
 		if self.duration_minutes <= 0:
 			raise ValueError("Task duration must be greater than zero.")
+		try:
+			parsed_time = datetime.strptime(self.time, "%H:%M")
+		except ValueError as error:
+			raise ValueError("Task time must use HH:MM format.") from error
+		if parsed_time.strftime("%H:%M") != self.time:
+			raise ValueError("Task time must use HH:MM format.")
+		if self.frequency not in {"none", "daily", "weekly"}:
+			raise ValueError("Frequency must be 'none', 'daily', or 'weekly'.")
 
-	def mark_complete(self) -> None:
-		"""Mark this task as complete."""
+	def mark_complete(self, completed_on: date | None = None) -> Task | None:
+		"""Complete the task and return its next occurrence, if it repeats."""
+		# Do not create a duplicate occurrence if completion is recorded twice.
+		if self.completed:
+			return None
+
 		self.completed = True
+		if self.frequency == "none":
+			return None
+
+		# Let tests and callers provide the completion date; otherwise use today.
+		next_due_date = completed_on or date.today()
+		days_until_next = 1 if self.frequency == "daily" else 7
+		next_due_date += timedelta(days=days_until_next)
+
+		return Task(
+			title=self.title,
+			duration_minutes=self.duration_minutes,
+			priority=self.priority,
+			time=self.time,
+			frequency=self.frequency,
+			due_date=next_due_date,
+		)
 
 
 class Scheduler:
@@ -87,6 +154,8 @@ class Scheduler:
 			(pet, task)
 			for pet in owner.pets
 			for task in pet.tasks
+			if not task.completed
+			and (task.due_date is None or task.due_date <= schedule_date)
 		]
 
 		# Stable sorting preserves pet/task order within preference and priority groups.

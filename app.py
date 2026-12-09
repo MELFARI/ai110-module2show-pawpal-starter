@@ -76,6 +76,8 @@ if owner.pets:
             )
         with task_col3:
             priority = st.selectbox("Priority", ["low", "medium", "high"], index=2)
+        task_time = st.time_input("Task time", value=time(8, 0))
+        frequency = st.selectbox("Repeat", ["Never", "Daily", "Weekly"])
         add_task_submitted = st.form_submit_button("Add task")
 
     if add_task_submitted:
@@ -84,23 +86,47 @@ if owner.pets:
             st.error("Enter a title for the task.")
         else:
             pet = owner.pets[pet_index]
-            pet.add_task(Task(task_title, int(duration), priority))
+            pet.add_task(
+                Task(
+                    task_title,
+                    int(duration),
+                    priority,
+                    time=task_time.strftime("%H:%M"),
+                    frequency=frequency.lower() if frequency != "Never" else "none",
+                )
+            )
             st.success(f"Added {task_title} to {pet.name}'s tasks.")
 
     for pet in owner.pets:
         with st.expander(f"{pet.name} ({pet.species}) - {pet.task_count} tasks"):
             if pet.tasks:
-                st.table(
-                    [
-                        {
-                            "Task": task.title,
-                            "Duration (min)": task.duration_minutes,
-                            "Priority": task.priority,
-                            "Completed": task.completed,
-                        }
-                        for task in pet.tasks
-                    ]
-                )
+                # Iterate over a snapshot because completing a repeating task adds another.
+                for task_index, task in enumerate(list(pet.tasks)):
+                    repeat_label = (
+                        task.frequency.capitalize()
+                        if task.frequency != "none"
+                        else "One-time"
+                    )
+                    due_label = (
+                        f" · Due {task.due_date:%b %d}"
+                        if task.due_date is not None
+                        else ""
+                    )
+                    task_label = (
+                        f"{task.time} · {task.title} · {task.duration_minutes} min · "
+                        f"{task.priority.capitalize()} · {repeat_label}{due_label}"
+                    )
+                    is_checked = st.checkbox(
+                        task_label,
+                        value=task.completed,
+                        disabled=task.completed,
+                        key=f"task_complete_{owner.pets.index(pet)}_{task_index}",
+                    )
+
+                    if is_checked and not task.completed:
+                        pet.complete_task(task, date.today())
+                        # Re-render now so a new recurring occurrence appears immediately.
+                        st.rerun()
             else:
                 st.caption("No care tasks added yet.")
 else:
