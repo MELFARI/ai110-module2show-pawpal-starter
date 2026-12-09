@@ -7,7 +7,6 @@ classDiagram
     +add_pet(pet: Pet)
     +remove_pet(pet: Pet)
     +filter_tasks(completed: bool, pet_name: String) List~(Pet, Task)~
-    +sort_tasks_by_time(tasks: List~(Pet, Task)~) List~(Pet, Task)~
     +set_availability(start: Time, end: Time)
     +set_preference(name: String, value: String)
   }
@@ -18,13 +17,13 @@ classDiagram
     +add_task(task: Task)
     +remove_task(task: Task)
     +complete_task(task: Task, completed_on: Date) Task
+    +reopen_task(task: Task, next_task: Task) void
   }
 
   class Task {
     +String title
     +int duration_minutes
     +String priority
-    +String time
     +bool completed
     +String frequency
     +Date due_date
@@ -40,6 +39,8 @@ classDiagram
     +Owner owner
     +List~ScheduleEntry~ entries
     +List~(Pet, Task)~ unscheduled_tasks
+    +sort_entries_by_time() List~ScheduleEntry~
+    +filter_entries(completed: bool, pet_name: String) List~ScheduleEntry~
     +total_minutes() int
   }
 
@@ -48,6 +49,7 @@ classDiagram
     +Task task
     +Time start_time
     +String reason
+    +Task next_occurrence
   }
 
   Owner "1" --> "0..*" Pet : owns

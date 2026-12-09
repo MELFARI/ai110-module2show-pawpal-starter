@@ -51,14 +51,6 @@ class Owner:
 			)
 		]
 
-	def sort_tasks_by_time(
-		self, tasks: list[tuple[Pet, Task]] | None = None
-	) -> list[tuple[Pet, Task]]:
-		"""Return tasks in chronological HH:MM order, without changing pet lists."""
-		tasks_to_sort = self.filter_tasks() if tasks is None else tasks
-		return sorted(tasks_to_sort, key=lambda pet_task: pet_task[1].time)
-
-
 @dataclass
 class Pet:
 	name: str
@@ -72,13 +64,15 @@ class Pet:
 
 	def add_task(self, task: Task) -> None:
 		"""Add a task if it is not already assigned to this pet."""
-		if task not in self.tasks:
+		if not any(existing_task is task for existing_task in self.tasks):
 			self.tasks.append(task)
 
 	def remove_task(self, task: Task) -> None:
 		"""Remove a task if it is assigned to this pet."""
-		if task in self.tasks:
-			self.tasks.remove(task)
+		for task_index, existing_task in enumerate(self.tasks):
+			if existing_task is task:
+				del self.tasks[task_index]
+				break
 
 	def complete_task(self, task: Task, completed_on: date | None = None) -> Task | None:
 		"""Complete this pet's task and add its next occurrence, if it repeats."""
@@ -91,6 +85,15 @@ class Pet:
 
 		return next_task
 
+	def reopen_task(self, task: Task, next_task: Task | None = None) -> None:
+		"""Undo completion and remove the next occurrence created by that action."""
+		if not any(owned_task is task for owned_task in self.tasks):
+			raise ValueError("This task is not assigned to this pet.")
+
+		task.completed = False
+		if next_task is not None:
+			self.remove_task(next_task)
+
 
 @dataclass
 class Task:
@@ -100,18 +103,11 @@ class Task:
 	completed: bool = False
 	frequency: str = "none"
 	due_date: date | None = None
-	time: str = "08:00"
 
 	def __post_init__(self) -> None:
-		"""Validate task duration, time format, and repeat frequency."""
+		"""Validate task duration and repeat frequency."""
 		if self.duration_minutes <= 0:
 			raise ValueError("Task duration must be greater than zero.")
-		try:
-			parsed_time = datetime.strptime(self.time, "%H:%M")
-		except ValueError as error:
-			raise ValueError("Task time must use HH:MM format.") from error
-		if parsed_time.strftime("%H:%M") != self.time:
-			raise ValueError("Task time must use HH:MM format.")
 		if self.frequency not in {"none", "daily", "weekly"}:
 			raise ValueError("Frequency must be 'none', 'daily', or 'weekly'.")
 
@@ -134,7 +130,6 @@ class Task:
 			title=self.title,
 			duration_minutes=self.duration_minutes,
 			priority=self.priority,
-			time=self.time,
 			frequency=self.frequency,
 			due_date=next_due_date,
 		)
@@ -199,6 +194,27 @@ class Schedule:
 	entries: list[ScheduleEntry] = field(default_factory=list)
 	unscheduled_tasks: list[tuple[Pet, Task]] = field(default_factory=list)
 
+	def sort_entries_by_time(self) -> list[ScheduleEntry]:
+		"""Return generated schedule entries in chronological start-time order."""
+		return sorted(self.entries, key=lambda entry: entry.start_time)
+
+	def filter_entries(
+		self,
+		completed: bool | None = None,
+		pet_name: str | None = None,
+	) -> list[ScheduleEntry]:
+		"""Filter this schedule's entries by completion status and pet name."""
+		matching_pet_name = pet_name.casefold() if pet_name is not None else None
+		return [
+			entry
+			for entry in self.sort_entries_by_time()
+			if (completed is None or entry.task.completed == completed)
+			and (
+				matching_pet_name is None
+				or entry.pet.name.casefold() == matching_pet_name
+			)
+		]
+
 	def total_minutes(self) -> int:
 		"""Return the total duration of scheduled tasks in minutes."""
 		return sum(entry.task.duration_minutes for entry in self.entries)
@@ -210,3 +226,4 @@ class ScheduleEntry:
 	task: Task
 	start_time: time
 	reason: str
+	next_occurrence: Task | None = None

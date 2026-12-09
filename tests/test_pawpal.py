@@ -1,6 +1,6 @@
 from datetime import date, time
 
-from pawpal_system import Owner, Pet, Scheduler, Task
+from pawpal_system import Owner, Pet, Schedule, ScheduleEntry, Scheduler, Task
 
 
 def test_mark_complete_changes_task_status():
@@ -15,7 +15,7 @@ def test_mark_complete_changes_task_status():
 
 def test_completing_daily_task_adds_next_occurrence_to_same_pet():
 	pet = Pet("Mochi", "dog")
-	task = Task("Feed", 5, "high", frequency="daily", time="07:30")
+	task = Task("Feed", 5, "high", frequency="daily")
 	pet.add_task(task)
 
 	next_task = pet.complete_task(task, date(2026, 12, 8))
@@ -24,27 +24,70 @@ def test_completing_daily_task_adds_next_occurrence_to_same_pet():
 	assert next_task is not None
 	assert next_task.due_date == date(2026, 12, 9)
 	assert next_task.completed is False
-	assert next_task.time == "07:30"
 	assert next_task in pet.tasks
 
 
-def test_owner_sorts_tasks_chronologically_by_hhmm():
+def test_reopening_recurring_task_removes_its_next_occurrence():
+	pet = Pet("Mochi", "dog")
+	task = Task("Feed", 5, "high", frequency="daily")
+	pet.add_task(task)
+
+	next_task = pet.complete_task(task, date(2026, 12, 8))
+	assert next_task is not None
+	assert next_task in pet.tasks
+
+	pet.reopen_task(task, next_task)
+
+	assert task.completed is False
+	assert next_task not in pet.tasks
+	assert pet.tasks == [task]
+
+
+def test_schedule_sorts_generated_entries_by_assigned_start_time():
 	owner = Owner("Jordan", time(8, 0), time(12, 0))
 	pet = Pet("Mochi", "dog")
-	pet.add_task(Task("Walk", 20, "high", time="09:15"))
-	pet.add_task(Task("Breakfast", 10, "medium", time="07:30"))
-	pet.add_task(Task("Medication", 5, "high", time="08:05"))
-	owner.add_pet(pet)
+	walk = Task("Walk", 20, "high")
+	breakfast = Task("Breakfast", 10, "medium")
+	medication = Task("Medication", 5, "high")
+	schedule = Schedule(date(2026, 12, 8), owner)
+	schedule.entries = [
+		ScheduleEntry(pet, walk, time(9, 15), "High priority"),
+		ScheduleEntry(pet, breakfast, time(7, 30), "Medium priority"),
+		ScheduleEntry(pet, medication, time(8, 5), "High priority"),
+	]
 
-	sorted_tasks = owner.sort_tasks_by_time()
+	sorted_entries = schedule.sort_entries_by_time()
 
-	assert [task.title for _, task in sorted_tasks] == [
+	assert [entry.task.title for entry in sorted_entries] == [
 		"Breakfast",
 		"Medication",
 		"Walk",
 	]
-	# Sorting returns a new list and does not reorder the pet's stored tasks.
-	assert [task.title for task in pet.tasks] == ["Walk", "Breakfast", "Medication"]
+	# Sorting returns a new list and leaves the schedule's entries unchanged.
+	assert [entry.task.title for entry in schedule.entries] == [
+		"Walk",
+		"Breakfast",
+		"Medication",
+	]
+
+
+def test_schedule_filters_entries_by_completion_and_pet():
+	owner = Owner("Jordan", time(8, 0), time(12, 0))
+	mochi = Pet("Mochi", "dog")
+	luna = Pet("Luna", "cat")
+	open_task = Task("Walk", 20, "high")
+	done_task = Task("Breakfast", 10, "medium", completed=True)
+	other_pet_task = Task("Medication", 5, "high")
+	schedule = Schedule(date(2026, 12, 8), owner)
+	schedule.entries = [
+		ScheduleEntry(mochi, open_task, time(8, 30), "High priority"),
+		ScheduleEntry(mochi, done_task, time(8, 0), "Medium priority"),
+		ScheduleEntry(luna, other_pet_task, time(8, 50), "High priority"),
+	]
+
+	filtered_entries = schedule.filter_entries(completed=False, pet_name="mochi")
+
+	assert [entry.task.title for entry in filtered_entries] == ["Walk"]
 
 
 def test_owner_filters_tasks_by_completion_and_pet_name():
@@ -65,15 +108,6 @@ def test_owner_filters_tasks_by_completion_and_pet_name():
 		(task.title, pet.name)
 		for pet, task in owner.filter_tasks(completed=False)
 	] == [("Breakfast", "Mochi")]
-
-
-def test_task_rejects_time_not_in_hhmm_format():
-	try:
-		Task("Walk", 20, "high", time="9:15")
-	except ValueError as error:
-		assert str(error) == "Task time must use HH:MM format."
-	else:
-		raise AssertionError("Invalid task time should be rejected.")
 
 
 def test_completing_weekly_task_adds_occurrence_seven_days_later():
@@ -122,6 +156,18 @@ def test_adding_task_increases_pet_task_count():
 	pet.add_task(task)
 
 	assert pet.task_count == initial_count + 1
+
+
+def test_pet_can_store_and_remove_distinct_reusable_task_instances():
+	pet = Pet("Mochi", "dog")
+	first_task = Task("Walk", 20, "high")
+	second_task = Task("Walk", 20, "high")
+
+	pet.add_task(first_task)
+	pet.add_task(second_task)
+	pet.remove_task(second_task)
+
+	assert pet.tasks == [first_task]
 
 
 def test_schedule_combines_pets_within_owner_availability():
